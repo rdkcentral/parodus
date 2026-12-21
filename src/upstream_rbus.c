@@ -85,6 +85,54 @@ void registerRbusLogger()
 void eventReceiveHandler( rbusHandle_t rbus_Handle, rbusEvent_t const* event, rbusEventSubscription_t* subscription );
 #endif
 
+#define PSM_WAN_IFNAME "dmsb.Mesh.WAN.Interface.Name"
+#define PSM_GET_METHOD "GetPSMRecordValue()"
+static char wan_ifname[50] = {'\0'};
+static int PSM_Get_Record_Value_rbus(rbusHandle_t handle, const char *paramName, char *buf, size_t buflen)
+{
+       rbusObject_t inParams = NULL, outParams = NULL;
+       rbusProperty_t prop = NULL;
+       int rc;
+
+       if(!handle || !paramName || !buf || buflen == 0)
+               return RBUS_ERROR_INVALID_INPUT;
+       buf[0] = '\0';
+
+       rbusObject_Init(&inParams, NULL);
+       rbusProperty_Init(&prop, paramName, NULL);
+       rbusObject_SetProperties(inParams, prop);
+       rbusProperty_Release(prop);
+
+       rc = rbusMethod_Invoke(handle, PSM_GET_METHOD, inParams, &outParams);
+       rbusObject_Release(inParams);
+
+       if(rc == RBUS_ERROR_SUCCESS)
+       {
+               rbusProperty_t outProp = outParams ? rbusObject_GetProperties(outParams) : NULL;
+               rbusValue_t value = outProp ? rbusProperty_GetValue(outProp) : NULL;
+               char *sValue = value ? rbusValue_ToString(value, NULL, 0) : NULL;
+               if(sValue)
+               {
+                       parStrncpy(buf, sValue, buflen);
+                       free(sValue);
+               }
+               else
+               {
+                       ParodusError("PSM record %s returned no value\n", paramName);
+                       rc = RBUS_ERROR_BUS_ERROR;
+               }
+       }
+       else
+       {
+               ParodusError("%s failed for %s, rc %d\n", PSM_GET_METHOD, paramName, rc);
+       }
+
+       if(outParams)
+               rbusObject_Release(outParams);
+       return rc;
+}
+
+
 /* API to register RBUS listener to receive messages from webconfig */
 void subscribeRBUSevent()
 {
@@ -100,6 +148,13 @@ void subscribeRBUSevent()
         ParodusError("rbusEvent_Subscribe failed: %d, %s\n", rc, rbusError_ToString(rc));
     else
         ParodusInfo("rbusEvent_Subscribe was successful\n");
+    
+	
+	int psm_err2 = PSM_Get_Record_Value_rbus(rbus_Handle, PSM_WAN_IFNAME, wan_ifname, sizeof(wan_ifname));
+    if(psm_err2 == RBUS_ERROR_SUCCESS)
+        ParodusInfo("wan_ifname fetched from PSM %s is %s\n", PSM_WAN_IFNAME, wan_ifname);
+	else
+		ParodusInfo("wan_ifname fetched from PSM failed");
 }
 
 #ifdef WAN_FAILOVER_SUPPORTED

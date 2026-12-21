@@ -688,8 +688,10 @@ void getServiceNameAndSendResponse(wrp_msg_t *msg, void **msg_bytes, size_t msg_
 
 int sendUpstreamMsgToServer(void **resp_bytes, size_t resp_size)
 {
-	void *appendData;
+	void *appendData = NULL;
+	void *sendData;
 	size_t encodedSize;
+	size_t sendSize;
 	bool close_retry = false;
 	int sendRetStatus = 1;
 	//appending response with metadata 			
@@ -700,6 +702,19 @@ int sendUpstreamMsgToServer(void **resp_bytes, size_t resp_size)
 	   	unlock_metadata_mutex();
 	   	ParodusPrint("metadata appended upstream response %s\n", (char *)appendData);
 	   	ParodusPrint("encodedSize after appending :%zu\n", encodedSize);
+		/* appendEncodedData() returns -1 as a size_t when the map of the
+		   message has no room for one more entry. */
+		if((encodedSize == 0) || (encodedSize == (size_t) -1))
+		{
+			ParodusError("Failed to append metadata, sending the message without it\n");
+			sendData = *resp_bytes;
+			sendSize = resp_size;
+		}
+		else
+		{
+			sendData = appendData;
+			sendSize = encodedSize;
+		}
 	   		   
 		ParodusInfo("Sending response to server\n");
 		close_retry = get_close_retry();
@@ -710,7 +725,7 @@ int sendUpstreamMsgToServer(void **resp_bytes, size_t resp_size)
 		{
 			if(strcmp(get_parodus_cfg()->cloud_status,CLOUD_STATUS_ONLINE) == 0)
 			{
-				sendRetStatus = sendMessage(get_global_conn(),appendData, encodedSize);
+				sendRetStatus = sendMessage(get_global_conn(),sendData, sendSize);
 			}
 			else
 			{

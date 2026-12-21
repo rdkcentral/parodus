@@ -129,9 +129,14 @@ int sendMsgtoRegisteredClients(char *dest,const char **Msg,size_t msgSize)
 	return (int)mock();
 }
 
+static void *sent_msg;
+static size_t sent_len;
+
 void sendMessage(noPollConn *conn, void *msg, size_t len)
 {
-    (void) conn; (void) msg; (void) len;
+    (void) conn;
+    sent_msg = msg;
+    sent_len = len;
     function_called();
 }
 
@@ -728,11 +733,19 @@ void test_sendUpstreamMsgToServer()
     msg.msg_type = WRP_MSG_TYPE__EVENT;
     wrp_struct_to( &msg, WRP_BYTES, &bytes );
     metaPackSize = 10;
+    reset_close_retry();
+    sent_msg = NULL;
+    sent_len = 0;
     
     will_return(appendEncodedData, 100);
     expect_function_call(appendEncodedData);
     expect_function_call(sendMessage);
     sendUpstreamMsgToServer(&bytes, 110);
+    /* the message goes with the metadata: the buffer and the size of
+       appendEncodedData() */
+    assert_non_null(sent_msg);
+    assert_ptr_not_equal(sent_msg, bytes);
+    assert_int_equal(sent_len, 100);
     free(bytes);
 }
 
@@ -749,6 +762,38 @@ void test_sendUpstreamMsg_close_retry()
 	expect_function_call(appendEncodedData);
 	sendUpstreamMsgToServer(&bytes, 110);
 	free(bytes);
+}
+
+/* appendEncodedData() of wrp-c returns 0, or -1 as a size_t, when the
+   message has no room for the metadata: parodus sends the message as it
+   came, with its own size. */
+void test_sendUpstreamMsg_no_room()
+{
+    static const size_t fail[] = { 0, (size_t) -1 };
+    size_t k;
+
+    /* test_sendUpstreamMsg_close_retry leaves the retry flag set, and
+       parodus then sends nothing */
+    reset_close_retry();
+    for(k = 0; k < sizeof(fail) / sizeof(fail[0]); k++)
+    {
+        void *bytes = NULL;
+        wrp_msg_t msg;
+        memset(&msg, 0, sizeof(wrp_msg_t));
+        msg.msg_type = WRP_MSG_TYPE__EVENT;
+        wrp_struct_to( &msg, WRP_BYTES, &bytes );
+        metaPackSize = 10;
+        sent_msg = NULL;
+        sent_len = 0;
+
+        will_return(appendEncodedData, fail[k]);
+        expect_function_call(appendEncodedData);
+        expect_function_call(sendMessage);
+        sendUpstreamMsgToServer(&bytes, 110);
+        assert_ptr_equal(sent_msg, bytes);
+        assert_int_equal(sent_len, 110);
+        free(bytes);
+    }
 }
 
 void err_sendUpstreamMsgToServer()
@@ -960,6 +1005,7 @@ int main(void)
         cmocka_unit_test(err_processUpstreamMessageRegMsg),
         cmocka_unit_test(test_sendUpstreamMsgToServer),
         cmocka_unit_test(test_sendUpstreamMsg_close_retry),
+        cmocka_unit_test(test_sendUpstreamMsg_no_room),
         cmocka_unit_test(err_sendUpstreamMsgToServer),
         cmocka_unit_test(test_get_global_UpStreamMsgQ),
         cmocka_unit_test(test_set_global_UpStreamMsgQ),

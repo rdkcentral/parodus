@@ -219,7 +219,7 @@ void err_validate_partner_id_for_event()
 
 void test_validate_partner_id_for_event_withoutId()
 {
-    partners_t *partner_ids = (partners_t *) malloc(sizeof(partners_t));
+    partners_t *partner_ids = (partners_t *) malloc(sizeof(partners_t) + sizeof(char *));
     partner_ids->count = 1;
     partner_ids->partner_ids[0] = (char *) malloc(sizeof(char)*64);
     parStrncpy(partner_ids->partner_ids[0], "shaw", 64);
@@ -241,6 +241,9 @@ void test_validate_partner_id_for_event_withoutId()
     assert_int_equal(list->count, 2);
     assert_string_equal(list->partner_ids[0], "shaw");
     assert_string_equal(list->partner_ids[1], "comcast");
+    /* the list owns its own strings, so the event and the list are freed
+       each on its own, as processUpstreamMessage() frees them */
+    assert_ptr_not_equal(list->partner_ids[0], partner_ids->partner_ids[0]);
     int i;
     for(i = 0; i< (int) list->count; i++)
     {
@@ -248,6 +251,10 @@ void test_validate_partner_id_for_event_withoutId()
     }
     free(list);
     free(msg);
+    for(i = 0; i< (int) partner_ids->count; i++)
+    {
+        free(partner_ids->partner_ids[i]);
+    }
     free(partner_ids);
 }
 

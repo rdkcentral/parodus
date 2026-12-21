@@ -120,7 +120,7 @@ int validate_partner_id(wrp_msg_t *msg, partners_t **partnerIds)
                     (*partnerIds)->count = count+partnersList->count;
                     for(i = 0; i < count; i++)
                     {
-                        (*partnerIds)->partner_ids[i] = msg->u.event.partner_ids->partner_ids[i];
+                        (*partnerIds)->partner_ids[i] = strdup(msg->u.event.partner_ids->partner_ids[i]);
                         ParodusPrint("(*partnerIds)->partner_ids[%d] : %s\n",i,(*partnerIds)->partner_ids[i]);
                     }
                     i = 0;
